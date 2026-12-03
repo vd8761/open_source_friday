@@ -33,6 +33,8 @@ test('passport: active shows status, ID, issue date and the no-personal-data lin
   const page = await passportPage(req('dosclub-pass-7k4q-9m2x'), { env, fetchImpl });
   assert.equal(page.status, 200);
   assert.match(page.html, />Active</);
+  assert.match(page.html, /This passport is valid/);
+  assert.match(page.html, /The student is a current member of DOS Club\./);
   assert.match(page.html, /DOSCLUB-PASS-7K4Q-9M2X/);
   assert.match(page.html, /3 Dec 2026/);
   assert.match(page.html, new RegExp(MESSAGES.noPersonalData));
@@ -41,11 +43,12 @@ test('passport: active shows status, ID, issue date and the no-personal-data lin
 
 test('passport: deactivated and expired states', async t => {
   quietLogs(t);
-  for (const [status, badge] of [['deactivated', 'Deactivated'], ['expired', 'Expired']]) {
+  for (const [status, badge, heading] of [['deactivated', 'Deactivated', 'This passport is no longer valid'], ['expired', 'Expired', 'This passport has expired']]) {
     const { fetchImpl } = oneMock(json(200, passport(status)));
     const page = await passportPage(req('DOSCLUB-PASS-7K4Q-9M2X'), { env, fetchImpl });
     assert.equal(page.status, 200);
     assert.match(page.html, new RegExp(`>${badge}<`));
+    assert.match(page.html, new RegExp(heading));
     assert.match(page.html, new RegExp(MESSAGES.noPersonalData));
   }
 });
@@ -56,6 +59,8 @@ test('passport: 404 shows Not found with a try-another form that uses the path, 
   const page = await passportPage(req('DOSCLUB-PASS-2222-2222'), { env, fetchImpl });
   assert.equal(page.status, 404);
   assert.match(page.html, /Not found/);
+  assert.match(page.html, /We could not find this passport/);
+  assert.match(page.html, /scan the QR code again\. If you think this is a mistake, write to info@descienceosclub\.com\./);
   assert.match(page.html, /Try another ID/);
   assert.match(page.html, /location\.href="\/verify\/passport\/"\+encodeURIComponent/);
   assert.doesNotMatch(page.html, /<input[^>]*name=/, 'the input has no name, so a no-JS submit cannot add ?id=');
