@@ -23,6 +23,10 @@
       "destination": "/api/og?page=recap"
     },
     {
+      "source": "/verify/passport/",
+      "destination": "/api/verify-passport"
+    },
+    {
       "source": "/verify/passport/:id?",
       "destination": "/api/verify-passport?id=:id"
     },
