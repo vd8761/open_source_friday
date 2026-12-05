@@ -35,6 +35,14 @@
       "destination": "/api/verify-certificate?id=:id"
     },
     {
+      "source": "/pay/renewal",
+      "destination": "/api/renewal-pay"
+    },
+    {
+      "source": "/pay/renewal/",
+      "destination": "/api/renewal-pay"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

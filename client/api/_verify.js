@@ -88,7 +88,7 @@ const ICONS = { check: '&#10003;', cross: '&#10005;', bang: '!' };
 
 // One full HTML page in the live site's look (board 88). `rows` are [label, value] pairs, already plain text.
 // heading/subtitle: the title above the address chip. icon + badge: status pill. kicker: small uppercase label instead of a pill.
-export function renderPage({ title, pageTitle, subtitle, address, tone = 'muted', icon, badge, kicker, heading, message, rows = [], inlineRows = false, note, form }) {
+export function renderPage({ title, pageTitle, subtitle, address, tone = 'muted', icon, badge, kicker, heading, message, rows = [], inlineRows = false, note, form, extraHtml = '', extraCss = '' }) {
   const t = TONES[tone] || TONES.muted;
   const list = rows.length ? `<dl class="rows${inlineRows ? ' inline' : ''}">${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>` : '';
   const status = icon || badge ? `<div class="status">${icon ? `<span class="icon" aria-hidden="true">${ICONS[icon] || ''}</span>` : ''}${badge ? `<span class="badge">${escapeHtml(badge)}</span>` : ''}</div>` : '';
@@ -147,6 +147,7 @@ export function renderPage({ title, pageTitle, subtitle, address, tone = 'muted'
   .again-row input:focus{outline:2px solid #2F8A36;border-color:#2F8A36}
   .again-row button{font:inherit;font-weight:600;padding:11px 22px;border:0;border-radius:999px;background:#2F8A36;color:#fff;cursor:pointer}
   .again-row button:hover{background:#236B29}
+  ${extraCss}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 </style>
 </head>
@@ -155,7 +156,7 @@ export function renderPage({ title, pageTitle, subtitle, address, tone = 'muted'
 <main>
   ${pageTitle ? `<p class="page-title">${escapeHtml(pageTitle)}</p>` : ''}
   ${subtitle ? `<p class="subtitle">${escapeHtml(subtitle)}</p>` : ''}
-  <span class="chip">${escapeHtml(address)}</span>
+  ${address ? `<span class="chip">${escapeHtml(address)}</span>` : ''}
   <section class="card" aria-live="polite">
     ${kicker ? `<p class="kicker">${escapeHtml(kicker)}</p>` : status}
     <h1>${escapeHtml(heading)}</h1>
@@ -163,6 +164,7 @@ export function renderPage({ title, pageTitle, subtitle, address, tone = 'muted'
     ${list}
     ${note ? `<p class="note">${escapeHtml(note)}</p>` : ''}
     ${formHtml}
+    ${extraHtml}
   </section>
 </main>
 </body>
