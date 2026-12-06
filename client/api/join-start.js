@@ -10,7 +10,7 @@ export async function joinStart(req, { env = process.env, fetchImpl = fetch } = 
   const form = readJoinForm(req.body);
   if (!form.ok) return { status: 422, body: { field: form.field, error: form.error } };
 
-  const result = await fetchQuote(form.value.passOutYear, { env, headers: req.headers || {}, fetchImpl });
+  const result = await fetchQuote(form.value.passOutYear, { env, headers: req.headers || {}, fetchImpl }, form.value.status);
   if (result.kind === 'invalid') return { status: 422, body: { field: 'passOutYear', error: result.error } };
   if (result.kind === 'rate_limited') return { status: 429, body: { error: JOIN_MESSAGES.rateLimited } };
   const quote = result.kind === 'ok' ? parseQuote(result.body) : null;

@@ -9,6 +9,7 @@ export const maxDuration = 30;
 const ORDER_ID = /^order_[A-Za-z0-9]{6,40}$/;
 const PAYMENT_ID = /^pay_[A-Za-z0-9]{6,40}$/;
 const STATUSES = new Set(['YEAR_1', 'YEAR_2', 'YEAR_3', 'YEAR_4', 'PASSED_OUT']);
+const TIERS = new Set(['STUDYING', 'UNDER_1Y', 'OVER_1Y']);
 
 // result: PAID | ALREADY_MEMBER | PENDING | NOT_PAID | CANCELLED, with the board 58 wording.
 const reply = (result, { title, text }, paymentRef) => ({ status: 200, body: { result, title, message: text, ...(paymentRef ? { paymentRef } : {}) } });
@@ -51,9 +52,14 @@ export async function joinResult(req, { env = process.env, fetchImpl = fetch, de
   }
   if (!paymentRef) { logJoin('unconfirmed', 'no payment id'); return pending(); }
 
+  // passOutYear and tier: the year typed on OSF and the tier One's quote gave when the order was made
+  // (ONE_JOINING_PASSOUT_YEAR_ISSUE.md, proposal A). One's schema strips keys it does not know yet.
+  const passOutYear = /^\d{4}$/.test(String(notes.pass_out_year)) ? Number(notes.pass_out_year) : undefined;
+  const tier = TIERS.has(notes.tier) ? notes.tier : undefined;
   const report = await reportJoining({
     paymentRef, name: notes.name, email: notes.email, status: notes.status,
     amountRupees: order.body.amount / 100, paidOn: indiaDate(now),
+    ...(passOutYear ? { passOutYear } : {}), ...(tier ? { tier } : {}),
   }, { env, fetchImpl, delayMs });
   if (report.ok) { logJoin('reported'); return reply('PAID', JOIN_MESSAGES.paid, paymentRef); }
   if (report.status === 409) { logJoin('already a member'); return reply('ALREADY_MEMBER', JOIN_MESSAGES.alreadyMember, paymentRef); }

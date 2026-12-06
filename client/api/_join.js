@@ -85,7 +85,9 @@ export function parseQuote(body) {
   return { tier, price, gatewayCharge, total, gatewayPercent };
 }
 
-export const fetchQuote = (passOutYear, ctx) => getFromOne(`/api/pricing/quote?passOutYear=${encodeURIComponent(passOutYear)}`, ctx);
+// Optional status (DC-213): One answers 422 with a message when the year cannot go with the Year of study.
+export const fetchQuote = (passOutYear, ctx, status) => getFromOne(
+  `/api/pricing/quote?passOutYear=${encodeURIComponent(passOutYear)}${STATUS_CODES.has(status) ? `&status=${status}` : ''}`, ctx);
 
 // "₹1,000" on the price card; "₹1,000.00" on the pay sheet (board 57).
 export const rupee = value => `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(value)}`;

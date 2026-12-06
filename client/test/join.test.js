@@ -51,7 +51,7 @@ test('page: shows the three prices from One, the GST and gateway text, and the f
     'The secure Razorpay window opens over the form. We never see your card details.', 'Total shown by Razorpay includes the charge',
     // board 58
     'Paid but no email?', 'Check spam first. Then write to', 'info@descienceosclub.com', 'Open sign in', 'Check status', 'Try again',
-    'https://one.descienceosclub.com/sign-in', 'Test mode']) assert.ok(r.html.includes(text), text);
+    'https://one.descienceosclub.com/sign-in', 'Test mode', 'Year you passed out', 'Year you will pass out']) assert.ok(r.html.includes(text), text);
   assert.doesNotMatch(r.html, /WhatsApp|College or organisation/);
   assert.equal(m.calls[0].init.headers['X-OSF-Key'], 'osf-key');
   assert.equal(m.calls[0].init.headers['X-Visitor-IP'], '203.0.113.9');
@@ -130,7 +130,7 @@ test('result: verified payment is reported to One with the brief body and a vali
   assert.equal(r.body.title, 'Payment received');
   assert.equal(r.body.message, 'Check your email for your personal invitation. Open it and sign in with that account.');
   const report = m.calls.find(c => c.url.endsWith('/api/webhooks/joining'));
-  assert.deepEqual(JSON.parse(report.init.body), { paymentRef: PAY, name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', amountRupees: 1030, paidOn: '2026-12-07' });
+  assert.deepEqual(JSON.parse(report.init.body), { paymentRef: PAY, name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', amountRupees: 1030, paidOn: '2026-12-07', passOutYear: 2028, tier: 'STUDYING' });
   assert.equal(report.init.headers['x-joining-signature'], crypto.createHmac('sha256', 'join-secret').update(report.init.body).digest('hex'));
   assert.equal(report.init.headers['X-OSF-Key'], undefined);
   assert.ok(!logs.join('\n').match(/Asha|asha@|pay_Join/i));
@@ -194,6 +194,30 @@ test('result: Check status (paid, no signature) reports once Razorpay says paid,
   const r = await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid' } }, { env, fetchImpl: paid.fetchImpl, delayMs: 1 });
   assert.equal(r.body.result, 'PAID');
   assert.equal(r.body.paymentRef, PAY);
+});
+
+test('quote and start pass the Year of study to One; One 422 message is shown (DC-213)', async t => {
+  quiet(t);
+  const m = mock([['quote', json(422, { error: 'Passed out cannot be a year after this year.' })]]);
+  const r = await joinQuote({ query: { passOutYear: '2030', status: 'PASSED_OUT' }, headers: {} }, { env, fetchImpl: m.fetchImpl });
+  assert.equal(r.status, 422);
+  assert.equal(r.body.error, 'Passed out cannot be a year after this year.');
+  assert.ok(m.calls[0].url.endsWith('/api/pricing/quote?passOutYear=2030&status=PASSED_OUT'));
+  const junk = mock([['quote', json(200, quote)]]);
+  await joinQuote({ query: { passOutYear: '2028', status: 'x&y=1' }, headers: {} }, { env, fetchImpl: junk.fetchImpl });
+  assert.ok(junk.calls[0].url.endsWith('/api/pricing/quote?passOutYear=2028'), 'unknown status is not sent');
+  const s = mock([['quote', json(200, quote)], ['rzp.test/v1/orders', json(200, { id: 'order_Join12345' })]]);
+  await joinStart({ method: 'POST', body: form, headers: {} }, { env, fetchImpl: s.fetchImpl });
+  assert.ok(s.calls[0].url.endsWith('passOutYear=2028&status=YEAR_2'));
+});
+
+test('result: older order without year or tier notes still reports, without those keys', async t => {
+  quiet(t);
+  const { pass_out_year, tier, ...older } = notes;
+  const m = mock([['rzp.test/v1/orders/', orderReply({ notes: older })], ['one.test', json(200, { ok: true })]]);
+  await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: sig } }, { env, fetchImpl: m.fetchImpl, delayMs: 1 });
+  const body = JSON.parse(m.calls.find(c => c.url.includes('one.test')).init.body);
+  assert.equal('passOutYear' in body || 'tier' in body, false);
 });
 
 test('helpers: form clean-up and India date', () => {

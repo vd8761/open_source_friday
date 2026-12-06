@@ -123,7 +123,7 @@ function pageHtml({ pricing, testMode, config }) {
         <div class="field"><label for="j-name">Full name<span class="req"> *</span></label><input id="j-name" name="name" autocomplete="name" maxlength="100" required placeholder="As on your certificate"><div class="err" id="e-name"></div></div>
         <div class="field"><label for="j-email">Email<span class="req"> *</span></label><input id="j-email" name="email" type="email" autocomplete="email" maxlength="200" required placeholder="Where we send your personal invitation"><div class="hint">Use the Google, Microsoft or GitHub account you will sign in with.</div><div class="err" id="e-email"></div></div>
         <div class="field"><label for="j-status">Year of study<span class="req"> *</span></label><select id="j-status" name="status" required><option value="">Choose</option>${options}</select><div class="err" id="e-status"></div></div>
-        <div class="field"><label for="j-year">Year of passing<span class="req"> *</span></label><input id="j-year" name="passOutYear" inputmode="numeric" maxlength="4" required placeholder="2026, 2027, 2028 ..."><div class="hint">You cannot change this after you register. It decides your price.</div><div class="err" id="e-passOutYear"></div></div>
+        <div class="field"><label for="j-year"><span id="j-year-label">Year of passing</span><span class="req"> *</span></label><input id="j-year" name="passOutYear" inputmode="numeric" maxlength="4" required placeholder="2026, 2027, 2028 ..."><div class="hint">You cannot change this after you register. It decides your price.</div><div class="err" id="e-passOutYear"></div></div>
         <label class="tick"><input type="checkbox" name="adult"><span>I am 18 or older. <span class="req">*</span></span></label>
         <label class="tick"><input type="checkbox" name="noRefunds"><span>I understand there are no refunds. <span class="req">*</span></span></label>
         <label class="tick"><input type="checkbox" name="terms"><span>I agree to the <a href="/terms-of-service" target="_blank" rel="noopener">Terms</a> and <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>. <span class="req">*</span></span></label>
@@ -166,11 +166,14 @@ function pageHtml({ pricing, testMode, config }) {
     var y=$('j-year').value.trim();quoteOk=false;sheet.hidden=true;mark('');sync();err('passOutYear','');
     if(!/^\\d{4}$/.test(y))return;
     var my=++seq;
-    fetch('/api/join-quote?passOutYear='+encodeURIComponent(y)).then(function(r){return r.json().then(function(d){return {s:r.status,d:d};});})
+    var st=$('j-status').value;
+    fetch('/api/join-quote?passOutYear='+encodeURIComponent(y)+(st?'&status='+encodeURIComponent(st):'')).then(function(r){return r.json().then(function(d){return {s:r.status,d:d};});})
       .then(function(x){if(my!==seq)return;if(x.s===200){quoteOk=true;showQuote(x.d);}else{err('passOutYear',x.d.error||c.unavailable);}sync();})
       .catch(function(){if(my===seq){err('passOutYear',c.unavailable);sync();}});
   }
   $('j-year').addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(quote,350);});
+  // The year label follows the study status (ONE_JOINING_PASSOUT_YEAR_ISSUE.md, proposal D).
+  $('j-status').addEventListener('change',function(){var v=this.value;$('j-year-label').textContent=v==='PASSED_OUT'?'Year you passed out':v?'Year you will pass out':'Year of passing';if(/^\\d{4}$/.test($('j-year').value.trim()))quote();});
   var STATES={PAID:['Success','good',['r-signin']],ALREADY_MEMBER:['Already a member','wait',['r-signin']],PENDING:['Pending','wait',['r-check']],NOT_PAID:['Failed','bad',['r-again']]};
   function showResult(d){
     var s=STATES[d.result]||STATES.PENDING;
