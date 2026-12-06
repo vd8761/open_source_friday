@@ -27,7 +27,7 @@ export async function joinStart(req, { env = process.env, fetchImpl = fetch } = 
     body: {
       key: keys.keyId, orderId: order.body.id, amount, currency: 'INR', merchant: MERCHANT_NAME,
       prefill: { name: form.value.name, email: form.value.email },
-      quote: { price: quote.price, gatewayCharge: quote.gatewayCharge, total: quote.total, gatewayPercent: quote.gatewayPercent },
+      quote: { tier: quote.tier, price: quote.price, gatewayCharge: quote.gatewayCharge, total: quote.total, gatewayPercent: quote.gatewayPercent },
     },
   };
 }

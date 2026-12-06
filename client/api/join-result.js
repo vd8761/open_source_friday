@@ -10,7 +10,9 @@ const ORDER_ID = /^order_[A-Za-z0-9]{6,40}$/;
 const PAYMENT_ID = /^pay_[A-Za-z0-9]{6,40}$/;
 const STATUSES = new Set(['YEAR_1', 'YEAR_2', 'YEAR_3', 'YEAR_4', 'PASSED_OUT']);
 
-const reply = (result, message, paymentRef) => ({ status: 200, body: { result, message, ...(paymentRef ? { paymentRef } : {}) } });
+// result: PAID | ALREADY_MEMBER | PENDING | NOT_PAID | CANCELLED, with the board 58 wording.
+const reply = (result, { title, text }, paymentRef) => ({ status: 200, body: { result, title, message: text, ...(paymentRef ? { paymentRef } : {}) } });
+const pending = paymentRef => reply('PENDING', JOIN_MESSAGES.pending, paymentRef);
 
 export async function joinResult(req, { env = process.env, fetchImpl = fetch, delayMs, now } = {}) {
   if (!joinEnabled(env)) return { status: 404, body: { error: 'Not found' } };
@@ -22,10 +24,10 @@ export async function joinResult(req, { env = process.env, fetchImpl = fetch, de
   if (!ORDER_ID.test(orderId) || !outcome) return { status: 400, body: { error: 'Bad request' } };
 
   const keys = razorpayKeys(env);
-  if (!keys) { logJoin('unconfirmed', 'razorpay keys missing or live'); return reply(null, JOIN_MESSAGES.unconfirmed, paymentId); }
+  if (!keys) { logJoin('unconfirmed', 'razorpay keys missing or live'); return pending(paymentId); }
   const ctx = { keys, env, fetchImpl };
   const order = await fetchOrder(orderId, ctx);
-  if (!order.ok) { logJoin('unconfirmed', order.reason); return reply(null, JOIN_MESSAGES.unconfirmed, paymentId); }
+  if (!order.ok) { logJoin('unconfirmed', order.reason); return pending(paymentId); }
   const notes = order.body?.notes || {};
   if (notes.kind !== 'join' || !STATUSES.has(notes.status) || typeof notes.name !== 'string' || typeof notes.email !== 'string' || !Number.isInteger(order.body.amount)) {
     logJoin('rejected', 'not a join order');
@@ -42,12 +44,12 @@ export async function joinResult(req, { env = process.env, fetchImpl = fetch, de
     paymentRef = typeof captured?.id === 'string' ? captured.id : paymentId;
   } else if (outcome === 'paid') {
     logJoin('unconfirmed', 'payment signature did not match');
-    return reply(null, JOIN_MESSAGES.unconfirmed, paymentId);
+    return pending(paymentId);
   } else {
     logJoin(outcome);
     return reply(outcome === 'failed' ? 'NOT_PAID' : 'CANCELLED', outcome === 'failed' ? JOIN_MESSAGES.notPaid : JOIN_MESSAGES.cancelled);
   }
-  if (!paymentRef) { logJoin('unconfirmed', 'no payment id'); return reply(null, JOIN_MESSAGES.unconfirmed); }
+  if (!paymentRef) { logJoin('unconfirmed', 'no payment id'); return pending(); }
 
   const report = await reportJoining({
     paymentRef, name: notes.name, email: notes.email, status: notes.status,
@@ -57,7 +59,7 @@ export async function joinResult(req, { env = process.env, fetchImpl = fetch, de
   if (report.status === 409) { logJoin('already a member'); return reply('ALREADY_MEMBER', JOIN_MESSAGES.alreadyMember, paymentRef); }
   // The brief asks for the payment reference here, so the payment can be matched by hand. No personal data.
   logJoin('unconfirmed', `${report.reason}; payment ${paymentRef}`);
-  return reply(null, JOIN_MESSAGES.unconfirmed, paymentRef);
+  return pending(paymentRef);
 }
 
 export default async function handler(req, res) {

@@ -9,20 +9,22 @@ const TIMEOUT_MS = 5000;
 
 export const joinEnabled = env => env.OSF_JOIN_PAY === 'on';
 
-// The five study-status values One accepts (OSF_JOINING_BRIEF section 2). Labels are placeholders until board 56.
+// The five study-status values One accepts (OSF_JOINING_BRIEF section 2).
 export const STATUSES = [
   ['YEAR_1', '1st year'], ['YEAR_2', '2nd year'], ['YEAR_3', '3rd year'], ['YEAR_4', '4th year'], ['PASSED_OUT', 'Passed out'],
 ];
 const STATUS_CODES = new Set(STATUSES.map(([code]) => code));
 
+// Page-level messages, and the after-payment states from board 58 ("19 OSF website: After payment").
 export const JOIN_MESSAGES = {
   priceUnavailable: "We couldn't load the price. Try again in a minute.",
   rateLimited: 'Too many lookups. Please try again in a minute.',
-  paid: 'Payment received. Check your email for your DOS Club One invitation.',
-  alreadyMember: 'This email already has an account. Sign in to DOS Club One to renew.',
-  notPaid: 'The payment did not go through. You can try again.',
-  cancelled: 'You cancelled the payment.',
-  unconfirmed: 'We could not confirm your payment with DOS Club One. Do not pay again. Write to us with your payment reference.',
+  paid: { title: 'Payment received', text: 'Check your email for your personal invitation. Open it and sign in with that account.' },
+  pending: { title: 'We are confirming your payment', text: 'Do not pay again. We will email you within 30 minutes.' },
+  notPaid: { title: 'Payment did not go through', text: 'You were not charged. If money left your account it returns in 5 to 7 working days.' },
+  // OSF_JOINING_BRIEF 4A (approved): One answers 409.
+  alreadyMember: { title: 'This email already has an account.', text: 'Sign in to DOS Club One to renew.' },
+  cancelled: { title: 'You cancelled the payment.', text: '' },
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -39,6 +41,8 @@ export function readJoinForm(input) {
   if (!EMAIL.test(email) || email.length > 200) return { ok: false, field: 'email', error: 'Enter a valid email address.' };
   if (!STATUS_CODES.has(status)) return { ok: false, field: 'status', error: 'Choose your year of study.' };
   if (!YEAR.test(passOutYear)) return { ok: false, field: 'passOutYear', error: 'Enter your year of passing, for example 2027.' };
+  // The three required boxes on board 56.
+  if (body.adult !== true || body.noRefunds !== true || body.terms !== true) return { ok: false, field: 'consent', error: 'Tick all three boxes to continue.' };
   return { ok: true, value: { name, email, status, passOutYear } };
 }
 

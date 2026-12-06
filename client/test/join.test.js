@@ -25,7 +25,7 @@ function mock(routes) {
 }
 const pricing = { studying: 1000, passedUnderOne: 2500, passedOverOne: 5000, gatewayPercent: 3, gatewayEnabled: true };
 const quote = { tier: 'STUDYING', price: 1000, gatewayCharge: 30, total: 1030, gatewayPercent: 3 };
-const form = { name: '  Asha   Raman ', email: 'Asha@Example.test', status: 'YEAR_2', passOutYear: '2028' };
+const form = { name: '  Asha   Raman ', email: 'Asha@Example.test', status: 'YEAR_2', passOutYear: '2028', adult: true, noRefunds: true, terms: true };
 
 test('page: off unless OSF_JOIN_PAY=on', async t => {
   quiet(t);
@@ -42,12 +42,23 @@ test('page: shows the three prices from One, the GST and gateway text, and the f
   assert.equal(r.status, 200);
   for (const text of ['Join DOS Club', 'Studying in college', '₹1,000', 'Passed out less than 1 year ago', '₹2,500', 'Passed out more than 1 year ago', '₹5,000',
     'A payment gateway charge of 3% is added at payment.', '52 weeks from the day you join. No refunds.', 'Continue to payment',
-    'You cannot change this after you register. It decides your price.', 'noindex, nofollow']) assert.ok(r.html.includes(text), text);
+    'You cannot change this after you register. It decides your price.', 'noindex, nofollow',
+    // board 56
+    'Membership', 'Your details', 'Fields marked * are required. This is how your certificate will be named.', 'As on your certificate',
+    'Where we send your personal invitation', 'Use the Google, Microsoft or GitHub account you will sign in with.',
+    'I am 18 or older.', 'I understand there are no refunds.', 'href="/terms-of-service"', 'href="/privacy-policy"',
+    // board 57
+    'The secure Razorpay window opens over the form. We never see your card details.', 'Total shown by Razorpay includes the charge',
+    // board 58
+    'Paid but no email?', 'Check spam first. Then write to', 'info@descienceosclub.com', 'Open sign in', 'Check status', 'Try again',
+    'https://one.descienceosclub.com/sign-in', 'Test mode']) assert.ok(r.html.includes(text), text);
+  assert.doesNotMatch(r.html, /WhatsApp|College or organisation/);
   assert.equal(m.calls[0].init.headers['X-OSF-Key'], 'osf-key');
   assert.equal(m.calls[0].init.headers['X-Visitor-IP'], '203.0.113.9');
   assert.doesNotMatch(r.html, /rzp-secret|join-secret|osf-key/);
   const off = await joinPage({ headers: {} }, { env, fetchImpl: mock([['one.test/api/pricing', json(200, { ...pricing, gatewayEnabled: false })]]).fetchImpl });
-  assert.ok(off.html.includes('Prices do not include GST. 52 weeks'));
+  assert.ok(off.html.includes('Prices do not include GST.</div>'));
+  assert.doesNotMatch(off.html, /gateway charge of/);
 });
 
 test('page: One unreachable or odd answer means no form and no payment', async t => {
@@ -63,7 +74,7 @@ test('page: One unreachable or odd answer means no form and no payment', async t
 test('quote: passes One answers through; a refused year shows One message', async t => {
   quiet(t);
   const ok = await joinQuote({ query: { passOutYear: '2028' }, headers: {} }, { env, fetchImpl: mock([['quote?passOutYear=2028', json(200, quote)]]).fetchImpl });
-  assert.deepEqual(ok.body, { price: 1000, gatewayCharge: 30, total: 1030, gatewayPercent: 3 });
+  assert.deepEqual(ok.body, { tier: 'STUDYING', price: 1000, gatewayCharge: 30, total: 1030, gatewayPercent: 3 });
   const bad = await joinQuote({ query: { passOutYear: '1990' }, headers: {} }, { env, fetchImpl: mock([['quote', json(422, { error: 'Enter a year between 2020 and 2032.' })]]).fetchImpl });
   assert.equal(bad.status, 422);
   assert.equal(bad.body.error, 'Enter a year between 2020 and 2032.');
@@ -90,7 +101,8 @@ test('start: order amount is One total in paise, made on the server, with the fo
 test('start: form errors, refused year, missing or live keys', async t => {
   quiet(t);
   const none = mock([]);
-  for (const [patch, field] of [[{ name: '' }, 'name'], [{ email: 'nope' }, 'email'], [{ status: 'YEAR_9' }, 'status'], [{ passOutYear: '28' }, 'passOutYear']]) {
+  for (const [patch, field] of [[{ name: '' }, 'name'], [{ email: 'nope' }, 'email'], [{ status: 'YEAR_9' }, 'status'], [{ passOutYear: '28' }, 'passOutYear'],
+    [{ adult: false }, 'consent'], [{ noRefunds: undefined }, 'consent'], [{ terms: 'yes' }, 'consent']]) {
     const r = await joinStart({ method: 'POST', body: { ...form, ...patch }, headers: {} }, { env, fetchImpl: none.fetchImpl });
     assert.equal(r.status, 422);
     assert.equal(r.body.field, field);
@@ -115,7 +127,8 @@ test('result: verified payment is reported to One with the brief body and a vali
   const m = mock([['rzp.test/v1/orders/', orderReply()], ['one.test/api/webhooks/joining', json(200, { ok: true })]]);
   const r = await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: sig } }, { env, fetchImpl: m.fetchImpl, now: NOW, delayMs: 1 });
   assert.equal(r.body.result, 'PAID');
-  assert.equal(r.body.message, JOIN_MESSAGES.paid);
+  assert.equal(r.body.title, 'Payment received');
+  assert.equal(r.body.message, 'Check your email for your personal invitation. Open it and sign in with that account.');
   const report = m.calls.find(c => c.url.endsWith('/api/webhooks/joining'));
   assert.deepEqual(JSON.parse(report.init.body), { paymentRef: PAY, name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', amountRupees: 1030, paidOn: '2026-12-07' });
   assert.equal(report.init.headers['x-joining-signature'], crypto.createHmac('sha256', 'join-secret').update(report.init.body).digest('hex'));
@@ -128,7 +141,7 @@ test('result: 409 from One shows the already-a-member message', async t => {
   const r = await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: sig } },
     { env, fetchImpl: mock([['rzp.test/v1/orders/', orderReply()], ['one.test', json(409, { error: 'exists' })]]).fetchImpl, delayMs: 1 });
   assert.equal(r.body.result, 'ALREADY_MEMBER');
-  assert.equal(r.body.message, 'This email already has an account. Sign in to DOS Club One to renew.');
+  assert.equal(`${r.body.title} ${r.body.message}`, 'This email already has an account. Sign in to DOS Club One to renew.');
   assert.equal(r.body.paymentRef, PAY);
 });
 
@@ -138,8 +151,10 @@ test('result: One down after retries gives do-not-pay-again and logs the payment
   const r = await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: sig } },
     { env, fetchImpl: mock([['rzp.test/v1/orders/', orderReply()], ['one.test', () => { tries += 1; return json(503, {}); }]]).fetchImpl, delayMs: 1 });
   assert.equal(tries, 4);
-  assert.equal(r.body.result, null);
-  assert.equal(r.body.message, JOIN_MESSAGES.unconfirmed);
+  assert.equal(r.body.result, 'PENDING');
+  assert.equal(r.body.title, 'We are confirming your payment');
+  assert.equal(r.body.message, 'Do not pay again. We will email you within 30 minutes.');
+  assert.equal(r.body.paymentRef, PAY);
   assert.ok(logs.some(l => l.includes(PAY)));
   assert.ok(!logs.join('\n').match(/Asha|asha@/i));
 });
@@ -147,13 +162,14 @@ test('result: One down after retries gives do-not-pay-again and logs the payment
 test('result: wrong signature, cancelled and failed are never reported', async t => {
   quiet(t);
   for (const [body, expected] of [
-    [{ orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: 'f'.repeat(64) }, null],
+    [{ orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: 'f'.repeat(64) }, 'PENDING'],
     [{ orderId: ORDER, outcome: 'cancelled' }, 'CANCELLED'],
     [{ orderId: ORDER, outcome: 'failed' }, 'NOT_PAID'],
   ]) {
     const m = mock([['rzp.test/v1/orders/', orderReply()], ['one.test', json(200, { ok: true })]]);
     const r = await joinResult({ method: 'POST', body }, { env, fetchImpl: m.fetchImpl, delayMs: 1 });
     assert.equal(r.body.result, expected);
+    if (expected === 'NOT_PAID') assert.equal(r.body.message, JOIN_MESSAGES.notPaid.text);
     assert.ok(!m.calls.some(c => c.url.includes('one.test')));
   }
 });
@@ -167,6 +183,17 @@ test('result: a paid order still reports PAID after the window was closed; a non
   const renewalOrder = await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'cancelled' } },
     { env, fetchImpl: mock([['rzp.test/v1/orders/', json(200, { id: ORDER, amount: 1, notes: { renewal_ref: 'x' } })]]).fetchImpl });
   assert.equal(renewalOrder.status, 400);
+});
+
+test('result: Check status (paid, no signature) reports once Razorpay says paid, else stays pending', async t => {
+  quiet(t);
+  const waiting = mock([['rzp.test/v1/orders/', orderReply()], ['one.test', json(200, { ok: true })]]);
+  assert.equal((await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid' } }, { env, fetchImpl: waiting.fetchImpl, delayMs: 1 })).body.result, 'PENDING');
+  assert.ok(!waiting.calls.some(c => c.url.includes('one.test')));
+  const paid = mock([['/payments', json(200, { items: [{ id: PAY, status: 'captured' }] })], ['rzp.test/v1/orders/', orderReply({ status: 'paid' })], ['one.test', json(200, { ok: true })]]);
+  const r = await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid' } }, { env, fetchImpl: paid.fetchImpl, delayMs: 1 });
+  assert.equal(r.body.result, 'PAID');
+  assert.equal(r.body.paymentRef, PAY);
 });
 
 test('helpers: form clean-up and India date', () => {

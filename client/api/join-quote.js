@@ -13,7 +13,7 @@ export async function joinQuote(req, { env = process.env, fetchImpl = fetch } = 
   if (result.kind === 'rate_limited') return { status: 429, body: { error: JOIN_MESSAGES.rateLimited } };
   const quote = result.kind === 'ok' ? parseQuote(result.body) : null;
   if (!quote) { logJoin('quote unavailable', result.reason || 'unexpected body'); return { status: 503, body: { error: JOIN_MESSAGES.priceUnavailable } }; }
-  return { status: 200, body: { price: quote.price, gatewayCharge: quote.gatewayCharge, total: quote.total, gatewayPercent: quote.gatewayPercent } };
+  return { status: 200, body: { tier: quote.tier, price: quote.price, gatewayCharge: quote.gatewayCharge, total: quote.total, gatewayPercent: quote.gatewayPercent } };
 }
 
 export default async function handler(req, res) {
