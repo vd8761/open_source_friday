@@ -53,7 +53,7 @@ export function razorpayKeys(env) {
   return { keyId, keySecret, testMode };
 }
 
-async function razorpay(path, { keys, env, fetchImpl, method = 'GET', body }) {
+export async function razorpay(path, { keys, env, fetchImpl, method = 'GET', body }) {
   const base = String(env.RAZORPAY_BASE_URL || RAZORPAY_BASE_URL).replace(/\/+$/, '');
   const auth = Buffer.from(`${keys.keyId}:${keys.keySecret}`).toString('base64');
   try {
@@ -90,29 +90,37 @@ export const signBody = (raw, secret) => crypto.createHmac('sha256', secret).upd
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Signed report to One. Retries network errors and 5xx up to 3 times, 2 s apart. Returns true only on 200.
-export async function reportToOne({ ref, result, paymentRef }, { env, fetchImpl = fetch, delayMs = REPORT_RETRY_DELAY_MS } = {}) {
-  const secret = env.RENEWAL_WEBHOOK_SECRET;
+// Signed POST from the OSF server to One: hex HMAC-SHA256 of the exact raw body in `header`.
+// Retries network errors and 5xx up to 3 times, 2 s apart. Returns { ok, status, reason }; ok only on 200.
+export async function postSignedToOne(path, payload, { secret, header, env, fetchImpl = fetch, delayMs = REPORT_RETRY_DELAY_MS }) {
   if (!secret) return { ok: false, reason: 'no webhook secret' };
-  const raw = JSON.stringify(paymentRef ? { ref, result, paymentRef } : { ref, result });
+  const raw = JSON.stringify(payload);
   const signature = signBody(raw, secret);
   const base = String(env.ONE_BASE_URL || ONE_BASE_URL).replace(/\/+$/, '');
   let reason = '';
+  let status = 0;
   for (let attempt = 0; attempt <= REPORT_RETRIES; attempt += 1) {
     if (attempt) await sleep(delayMs);
     try {
-      const res = await fetchImpl(`${base}/api/webhooks/renewal`, {
+      const res = await fetchImpl(`${base}${path}`, {
         method: 'POST', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
-        headers: { 'Content-Type': 'application/json', 'x-renewal-signature': signature }, body: raw,
+        headers: { 'Content-Type': 'application/json', [header]: signature }, body: raw,
       });
-      if (res.status === 200) return { ok: true };
+      status = res.status;
+      if (res.status === 200) return { ok: true, status };
       reason = `one status ${res.status}`;
-      if (res.status < 500) return { ok: false, reason };
+      if (res.status < 500) return { ok: false, status, reason };
     } catch (error) {
+      status = 0;
       reason = error?.name === 'TimeoutError' ? 'one timeout' : 'one network';
     }
   }
-  return { ok: false, reason };
+  return { ok: false, status, reason };
 }
+
+// Signed renewal report to One (OSF_RENEWAL_BRIEF Part D).
+export const reportToOne = ({ ref, result, paymentRef }, { env, fetchImpl = fetch, delayMs = REPORT_RETRY_DELAY_MS } = {}) =>
+  postSignedToOne('/api/webhooks/renewal', paymentRef ? { ref, result, paymentRef } : { ref, result },
+    { secret: env.RENEWAL_WEBHOOK_SECRET, header: 'x-renewal-signature', env, fetchImpl, delayMs });
 
 export const logRenewal = (outcome, reason) => console.log(`[renewal-pay] ${outcome}${reason ? ` (${reason})` : ''}`);
