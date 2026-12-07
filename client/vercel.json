@@ -43,6 +43,14 @@
       "destination": "/api/renewal-pay"
     },
     {
+      "source": "/join/corporate",
+      "destination": "/api/join-corporate"
+    },
+    {
+      "source": "/join/corporate/",
+      "destination": "/api/join-corporate"
+    },
+    {
       "source": "/join",
       "destination": "/api/join"
     },

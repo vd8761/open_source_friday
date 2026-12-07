@@ -12,7 +12,7 @@ const HELP_EMAIL = 'info@descienceosclub.com';
 
 const inlineJson = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
-const CSS = `
+export const JOIN_CSS = `
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;background-color:#F4F7F9;background-image:linear-gradient(rgba(16,34,43,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(16,34,43,.04) 1px,transparent 1px);background-size:36px 36px;color:#10222B;font-family:'Space Grotesk',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;-webkit-font-smoothing:antialiased}
 .mono{font-family:'JetBrains Mono',ui-monospace,monospace}
@@ -79,7 +79,7 @@ footer a{color:#5B6F7A;text-decoration:none}
 @media (max-width:900px){main{grid-template-columns:1fr;gap:28px;padding-top:28px}h1{font-size:34px}.card.form{padding:22px}}
 @media (max-width:520px){.two{grid-template-columns:1fr!important}}`;
 
-function pageHtml({ pricing, testMode, config }) {
+function pageHtml({ pricing, testMode, config, corporateLink }) {
   const gst = pricing.gatewayEnabled
     ? `Prices do not include GST. A payment gateway charge of ${pricing.gatewayPercent}% is added at payment. You see the total before you pay.`
     : 'Prices do not include GST.';
@@ -102,7 +102,7 @@ function pageHtml({ pricing, testMode, config }) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<style>${CSS}</style>
+<style>${JOIN_CSS}</style>
 </head>
 <body>
 <header><div class="bar"><a href="/" aria-label="Open Source Fridays home"><img src="/Open_Source_Fridays_logo.png" alt="Open Source Fridays"></a><a class="pill" href="${ONE_SIGN_IN}">Sign in</a></div></header>
@@ -116,7 +116,7 @@ function pageHtml({ pricing, testMode, config }) {
       <div style="margin-top:8px" id="prices">${prices}</div>
       <div class="box">${escapeHtml(gst)}</div>
       <div class="small" style="margin-top:10px">52 weeks from the day you join. No refunds.</div>
-    </div>
+    </div>${corporateLink ? '\n    <div class="small" style="margin-top:14px">Joining as a company? <a href="/join/corporate" style="color:#10222B;font-weight:600">Become a supporting member</a></div>' : ''}
   </section>
   <section class="card form" aria-live="polite">
     <div id="details">
@@ -260,7 +260,7 @@ export async function joinPage(req, { env = process.env, fetchImpl = fetch } = {
   logJoin('shown');
   return {
     status: 200,
-    html: pageHtml({ pricing, testMode: keys.testMode, config: { merchant: MERCHANT_NAME, unavailable: JOIN_MESSAGES.priceUnavailable, pending: JOIN_MESSAGES.pending } }),
+    html: pageHtml({ pricing, testMode: keys.testMode, corporateLink: env.OSF_CORPORATE_PAY === 'on' && !!env.CORPORATE_PRICE_RUPEES, config: { merchant: MERCHANT_NAME, unavailable: JOIN_MESSAGES.priceUnavailable, pending: JOIN_MESSAGES.pending } }),
   };
 }
 
