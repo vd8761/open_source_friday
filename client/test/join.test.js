@@ -117,7 +117,7 @@ test('start: form errors, refused year, missing or live keys', async t => {
 
 const ORDER = 'order_Join12345';
 const PAY = 'pay_Join12345';
-const notes = { kind: 'join', name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', pass_out_year: '2028', tier: 'STUDYING' };
+const notes = { kind: 'join', name: 'Asha Raman', email: 'asha@example.test', member_type: 'STUDENT', status: 'YEAR_2', pass_out_year: '2028', tier: 'STUDYING' };
 const orderReply = (extra = {}) => json(200, { id: ORDER, status: 'attempted', amount: 103000, notes, ...extra });
 const sig = crypto.createHmac('sha256', 'rzp-secret').update(`${ORDER}|${PAY}`).digest('hex');
 const NOW = new Date('2026-12-06T20:00:00Z'); // 7 Dec in India
@@ -130,7 +130,7 @@ test('result: verified payment is reported to One with the brief body and a vali
   assert.equal(r.body.title, 'Payment received');
   assert.equal(r.body.message, 'Check your email for your personal invitation. Open it and sign in with that account.');
   const report = m.calls.find(c => c.url.endsWith('/api/webhooks/joining'));
-  assert.deepEqual(JSON.parse(report.init.body), { paymentRef: PAY, name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', amountRupees: 1030, paidOn: '2026-12-07', passOutYear: 2028, tier: 'STUDYING' });
+  assert.deepEqual(JSON.parse(report.init.body), { paymentRef: PAY, name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', amountRupees: 1030, paidOn: '2026-12-07', passOutYear: 2028, tier: 'STUDYING', memberType: 'STUDENT' });
   assert.equal(report.init.headers['x-joining-signature'], crypto.createHmac('sha256', 'join-secret').update(report.init.body).digest('hex'));
   assert.equal(report.init.headers['X-OSF-Key'], undefined);
   assert.ok(!logs.join('\n').match(/Asha|asha@|pay_Join/i));
@@ -213,11 +213,11 @@ test('quote and start pass the Year of study to One; One 422 message is shown (D
 
 test('result: older order without year or tier notes still reports, without those keys', async t => {
   quiet(t);
-  const { pass_out_year, tier, ...older } = notes;
+  const { pass_out_year, tier, member_type, ...older } = notes;
   const m = mock([['rzp.test/v1/orders/', orderReply({ notes: older })], ['one.test', json(200, { ok: true })]]);
   await joinResult({ method: 'POST', body: { orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: sig } }, { env, fetchImpl: m.fetchImpl, delayMs: 1 });
   const body = JSON.parse(m.calls.find(c => c.url.includes('one.test')).init.body);
-  assert.equal('passOutYear' in body || 'tier' in body, false);
+  assert.equal('passOutYear' in body || 'tier' in body || 'memberType' in body, false);
 });
 
 test('form: jobseeker and employee are always Passed out; the choice goes on the order only', async t => {
