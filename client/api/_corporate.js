@@ -11,17 +11,13 @@ export const corporateEnabled = env => env.OSF_CORPORATE_PAY === 'on';
 // One's rate card, with the corporate price. Null when One does not give a usable corporate price yet.
 export function parseCorporatePricing(body) {
   if (!body || typeof body !== 'object') return null;
-  const { corporate, gatewayPercent, gatewayEnabled } = body;
-  const amount = v => typeof v === 'number' && Number.isFinite(v);
-  if (!amount(corporate) || corporate <= 0 || !amount(gatewayPercent) || gatewayPercent < 0 || typeof gatewayEnabled !== 'boolean') return null;
-  return { corporate, gatewayPercent, gatewayEnabled };
+  const { corporate } = body;
+  if (typeof corporate !== 'number' || !Number.isInteger(corporate) || corporate <= 0) return null;
+  return { corporate };
 }
 
-// Same rounding as One's gatewayCharge (price x percent / 100, to the paisa).
-export function corporateQuote({ corporate: price, gatewayPercent, gatewayEnabled }) {
-  const gatewayCharge = gatewayEnabled ? Math.round(price * gatewayPercent) / 100 : 0;
-  return { price, gatewayCharge, total: Math.round((price + gatewayCharge) * 100) / 100, gatewayPercent: gatewayEnabled ? gatewayPercent : 0 };
-}
+// OSF_RENEWAL_BRIEF section A: "No gateway charge is added to it (DC-162)". The company pays the corporate price.
+export const corporateQuote = ({ corporate: price }) => ({ price, gatewayCharge: 0, total: price, gatewayPercent: 0 });
 
 export const CORPORATE_MESSAGES = {
   priceUnavailable: "We couldn't load the price. Try again in a minute.",
@@ -63,8 +59,8 @@ export const createCorporateOrder = (form, quote, amountPaise, ctx) => razorpay(
   },
 });
 
-// Signed corporate payment report to One (ONE_CENTRAL_EMAIL_BRIEF section 4). One sends the emails.
+// Signed corporate payment report to One (DC-231). One checks it with the joining secret, so OSF signs with it too.
 export const reportCorporate = (body, { env, fetchImpl = fetch, delayMs } = {}) =>
-  postSignedToOne('/api/webhooks/corporate', body, { secret: env.CORPORATE_WEBHOOK_SECRET, header: 'x-corporate-signature', env, fetchImpl, ...(delayMs ? { delayMs } : {}) });
+  postSignedToOne('/api/webhooks/corporate', body, { secret: env.JOINING_WEBHOOK_SECRET, header: 'x-corporate-signature', env, fetchImpl, ...(delayMs ? { delayMs } : {}) });
 
 export const logCorporate = (outcome, reason) => console.log(`[corporate-pay] ${outcome}${reason ? ` (${reason})` : ''}`);

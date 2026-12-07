@@ -55,7 +55,7 @@ function pageHtml({ quote, testMode, config }) {
         <label class="tick"><input type="checkbox" name="noRefunds"><span>I understand there are no refunds. <span class="req">*</span></span></label>
         <label class="tick"><input type="checkbox" name="terms"><span>I agree to the <a href="/terms-of-service" target="_blank" rel="noopener">Terms</a> and <a href="/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>. <span class="req">*</span></span></label>
         <div class="err" id="e-consent"></div>
-        <div class="sheet"><div class="top"><div class="who">${escapeHtml(MERCHANT_NAME)}</div><div class="amt"><span>${escapeHtml(rupee2(quote.price))}</span> <span>${quote.gatewayCharge > 0 ? `+ ${escapeHtml(quote.gatewayPercent)}% gateway charge` : ''}</span></div><div class="sub">Total shown by Razorpay includes the charge</div></div><div class="total">Total ${escapeHtml(rupee2(quote.total))}</div></div>
+        <div class="sheet"><div class="top"><div class="who">${escapeHtml(MERCHANT_NAME)}</div><div class="amt"><span>${escapeHtml(rupee2(quote.price))}</span> <span>${quote.gatewayCharge > 0 ? `+ ${escapeHtml(quote.gatewayPercent)}% gateway charge` : ''}</span></div>${quote.gatewayCharge > 0 ? '<div class="sub">Total shown by Razorpay includes the charge</div>' : ''}</div><div class="total">Total ${escapeHtml(rupee2(quote.total))}</div></div>
         <div class="small">The secure Razorpay window opens over the form. We never see your card details.</div>
         <button class="pill go" id="pay" type="submit">Continue to payment</button>
         <p class="status" id="pay-status" role="status"></p>
