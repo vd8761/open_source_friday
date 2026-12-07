@@ -32,24 +32,26 @@ test('page: off unless OSF_CORPORATE_PAY=on; no corporate price from One means n
   const m = mock([]);
   assert.equal((await corporatePage({ headers: {} }, { env: { ...env, OSF_CORPORATE_PAY: '' }, fetchImpl: m.fetchImpl })).status, 404);
   assert.equal(m.calls.length, 0);
-  for (const body of [pricingWithoutCorporate, { ...pricing, corporate: 0 }, { ...pricing, corporate: '25000' }, { ...pricing, corporate: 25000.5 }]) {
+  for (const body of [pricingWithoutCorporate, { ...pricing, corporate: 0 }, { ...pricing, corporate: '25000' }, { ...pricing, corporate: 25000.5 }, { ...pricing, gatewayEnabled: 'yes' }]) {
     const r = await corporatePage({ headers: {} }, { env, fetchImpl: mock([['pricing', json(200, body)]]).fetchImpl });
     assert.equal(r.status, 503);
     assert.doesNotMatch(r.html, /Continue to payment/);
   }
 });
 
-test('page: One corporate price with no gateway charge (DC-162), fields and phase 2 note', async t => {
+test('page: One corporate price plus the gateway charge, fields and phase 2 note', async t => {
   quiet(t);
   const m = mock([['one.test/api/pricing', json(200, pricing)]]);
   const r = await corporatePage({ headers: {} }, { env, fetchImpl: m.fetchImpl });
   assert.equal(r.status, 200);
   assert.equal(m.calls[0].init.headers['X-OSF-Key'], 'osf-key');
-  for (const text of ['Support DOS Club as a company', 'Supporting member', 'Company supporting member', '₹25,000', 'Total ₹25,000.00', 'Price does not include GST.',
+  for (const text of ['Support DOS Club as a company', 'Supporting member', 'Company supporting member', '₹25,000', '₹25,000.00', '+ 3% gateway charge', 'Total ₹25,750.00', 'A payment gateway charge of 3% is added at payment.', 'Total shown by Razorpay includes the charge',
     'Company name', 'Contact person', 'Work email', 'Mobile number', 'GSTIN', 'I understand there are no refunds.', 'Company sign-in, posting internships and jobs, and finding students come in the next phase.',
     'Test mode', 'noindex, nofollow', 'Paid but no email?']) assert.ok(r.html.includes(text), text);
   assert.doesNotMatch(r.html, /rzp-secret|corp-secret|osf-key/);
-  assert.doesNotMatch(r.html, /gateway charge/);
+  const off = await corporatePage({ headers: {} }, { env, fetchImpl: mock([['pricing', json(200, { ...pricing, gatewayEnabled: false })]]).fetchImpl });
+  assert.ok(off.html.includes('Total ₹25,000.00'));
+  assert.doesNotMatch(off.html, /gateway charge/);
 });
 
 test('join page links to the corporate form only when it is on and One gives a corporate price', async t => {
@@ -65,18 +67,20 @@ test('form: clean-up and errors; quote rounding', () => {
   assert.equal(readCorporateForm({ ...form, gstin: '' }).value.gstin, '');
   for (const [patch, field] of [[{ company: '' }, 'company'], [{ contact: 'R' }, 'contact'], [{ email: 'x' }, 'email'], [{ mobile: '12345' }, 'mobile'],
     [{ gstin: 'BAD' }, 'gstin'], [{ terms: false }, 'consent'], [{ noRefunds: 'yes' }, 'consent']]) assert.equal(readCorporateForm({ ...form, ...patch }).field, field);
-  assert.deepEqual(corporateQuote({ corporate: 25000 }), { price: 25000, gatewayCharge: 0, total: 25000, gatewayPercent: 0 });
+  assert.deepEqual(corporateQuote({ corporate: 25000, gatewayPercent: 3, gatewayEnabled: true }), { price: 25000, gatewayCharge: 750, total: 25750, gatewayPercent: 3 });
+  assert.deepEqual(corporateQuote({ corporate: 25000, gatewayPercent: 3, gatewayEnabled: false }), { price: 25000, gatewayCharge: 0, total: 25000, gatewayPercent: 0 });
+  assert.deepEqual(corporateQuote({ corporate: 7499, gatewayPercent: 3, gatewayEnabled: true }), { price: 7499, gatewayCharge: 224.97, total: 7723.97, gatewayPercent: 3 });
 });
 
-test('start: amount is One corporate price, no charge, made on the server, details in the order notes', async t => {
+test('start: amount is One corporate price plus the gateway charge, made on the server, details in the order notes', async t => {
   const logs = quiet(t);
   const m = mock([['one.test/api/pricing', json(200, pricing)], ['rzp.test/v1/orders', json(200, { id: 'order_Corp12345' })]]);
   const r = await corporateStart({ method: 'POST', body: { ...form, amount: 1 }, headers: {} }, { env, fetchImpl: m.fetchImpl });
   assert.equal(r.status, 200);
-  assert.equal(r.body.amount, 2500000);
+  assert.equal(r.body.amount, 2575000);
   const order = JSON.parse(m.calls[1].init.body);
-  assert.equal(order.amount, 2500000);
-  assert.deepEqual(order.notes, { kind: 'corporate', company: 'Acme Tech', contact: 'Ravi Kumar', email: 'hr@acme.test', mobile: '9876543210', gstin: '29ABCDE1234F1Z5', price: '25000', gateway_charge: '0' });
+  assert.equal(order.amount, 2575000);
+  assert.deepEqual(order.notes, { kind: 'corporate', company: 'Acme Tech', contact: 'Ravi Kumar', email: 'hr@acme.test', mobile: '9876543210', gstin: '29ABCDE1234F1Z5', price: '25000', gateway_charge: '750' });
   assert.deepEqual(r.body.prefill, { name: 'Ravi Kumar', email: 'hr@acme.test', contact: '9876543210' });
   assert.ok(!logs.join('\n').match(/Acme|Ravi|acme\.test|98765/i));
   assert.equal((await corporateStart({ method: 'POST', body: { ...form, mobile: '1' }, headers: {} }, { env, fetchImpl: mock([]).fetchImpl })).body.field, 'mobile');
@@ -86,8 +90,8 @@ test('start: amount is One corporate price, no charge, made on the server, detai
 
 const ORDER = 'order_Corp12345';
 const PAY = 'pay_Corp12345';
-const notes = { kind: 'corporate', company: 'Acme Tech', contact: 'Ravi Kumar', email: 'hr@acme.test', mobile: '9876543210', gstin: '', price: '25000', gateway_charge: '0' };
-const orderReply = (extra = {}) => json(200, { id: ORDER, status: 'attempted', amount: 2500000, notes, ...extra });
+const notes = { kind: 'corporate', company: 'Acme Tech', contact: 'Ravi Kumar', email: 'hr@acme.test', mobile: '9876543210', gstin: '', price: '25000', gateway_charge: '750' };
+const orderReply = (extra = {}) => json(200, { id: ORDER, status: 'attempted', amount: 2575000, notes, ...extra });
 const sig = crypto.createHmac('sha256', 'rzp-secret').update(`${ORDER}|${PAY}`).digest('hex');
 const NOW = new Date('2026-12-07T06:00:00Z');
 const paid = body => ({ method: 'POST', body: { orderId: ORDER, outcome: 'paid', paymentId: PAY, signature: sig, ...body } });
@@ -100,7 +104,7 @@ test('result: verified payment is reported to One, signed; One sends the emails,
   assert.equal(r.body.message, 'Check your email for your payment confirmation. Keep it for your records.');
   const report = m.calls.find(c => c.url.endsWith('/api/webhooks/corporate'));
   assert.deepEqual(JSON.parse(report.init.body), { paymentRef: PAY, company: 'Acme Tech', contact: 'Ravi Kumar', email: 'hr@acme.test', mobile: '9876543210',
-    price: 25000, gatewayCharge: 0, amountRupees: 25000, paidOn: '2026-12-07' });
+    price: 25000, gatewayCharge: 750, amountRupees: 25750, paidOn: '2026-12-07' });
   assert.equal(report.init.headers['x-corporate-signature'], crypto.createHmac('sha256', 'corp-secret').update(report.init.body).digest('hex'));
   assert.ok(!m.calls.some(c => /sender\.net|amazonaws/.test(c.url)), 'OSF sends no email');
   assert.ok(!logs.join('\n').match(/Acme|Ravi|acme\.test|98765|pay_Corp/i));
