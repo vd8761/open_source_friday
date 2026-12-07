@@ -1,9 +1,9 @@
 // Hidden corporate supporting-member page: /join/corporate (rewritten here by vercel.json). Not linked except from
 // /join, noindex, no-store. Off unless OSF_CORPORATE_PAY=on. Uses the Join page's look (boards 56 to 58).
 import { escapeHtml, renderPage, send } from './_verify.js';
-import { getFromOne, parsePricing, rupee, rupee2 } from './_join.js';
+import { getFromOne, rupee, rupee2 } from './_join.js';
 import { MERCHANT_NAME, razorpayKeys } from './_renewal.js';
-import { CORPORATE_MESSAGES, corporateEnabled, corporatePrice, corporateQuote, logCorporate } from './_corporate.js';
+import { CORPORATE_MESSAGES, corporateEnabled, corporateQuote, logCorporate, parseCorporatePricing } from './_corporate.js';
 import { JOIN_CSS } from './join.js';
 
 const TITLE = 'Support DOS Club as a company';
@@ -134,15 +134,13 @@ function pageHtml({ quote, testMode, config }) {
 export async function corporatePage(req, { env = process.env, fetchImpl = fetch } = {}) {
   if (!corporateEnabled(env)) return { status: 404, html: renderPage({ title: 'Page not found', heading: 'Page not found', message: 'This page is not available.' }) };
   const unavailable = reason => { logCorporate('price unavailable', reason); return { status: 503, html: renderPage({ title: TITLE, pageTitle: TITLE, subtitle: INTRO, heading: CORPORATE_MESSAGES.priceUnavailable }) }; };
-  const price = corporatePrice(env);
-  if (!price) return unavailable('price not set');
   const result = await getFromOne('/api/pricing', { env, headers: req.headers || {}, fetchImpl });
-  const pricing = result.kind === 'ok' ? parsePricing(result.body) : null;
-  if (!pricing) return unavailable(result.reason || result.kind);
+  const pricing = result.kind === 'ok' ? parseCorporatePricing(result.body) : null;
+  if (!pricing) return unavailable(result.reason || (result.kind === 'ok' ? 'no corporate price from One' : result.kind));
   const keys = razorpayKeys(env);
   if (!keys) return unavailable('razorpay keys missing or live');
   logCorporate('shown');
-  return { status: 200, html: pageHtml({ quote: corporateQuote(price, pricing), testMode: keys.testMode, config: { unavailable: CORPORATE_MESSAGES.priceUnavailable, pending: CORPORATE_MESSAGES.pending } }) };
+  return { status: 200, html: pageHtml({ quote: corporateQuote(pricing), testMode: keys.testMode, config: { unavailable: CORPORATE_MESSAGES.priceUnavailable, pending: CORPORATE_MESSAGES.pending } }) };
 }
 
 export default async function handler(req, res) {

@@ -4,6 +4,7 @@
 import { escapeHtml, renderPage, send } from './_verify.js';
 import { getFromOne, JOIN_MESSAGES, joinEnabled, logJoin, MEMBER_TYPES, parsePricing, rupee, STUDY_YEARS } from './_join.js';
 import { MERCHANT_NAME, razorpayKeys } from './_renewal.js';
+import { parseCorporatePricing } from './_corporate.js';
 
 const INTRO = 'One payment gives you 52 weeks of Friday sessions, certificates, Skills DNA and hackathons. Your price depends on your study status.';
 const base = { title: 'Join DOS Club', pageTitle: 'Join DOS Club', subtitle: INTRO };
@@ -260,7 +261,7 @@ export async function joinPage(req, { env = process.env, fetchImpl = fetch } = {
   logJoin('shown');
   return {
     status: 200,
-    html: pageHtml({ pricing, testMode: keys.testMode, corporateLink: env.OSF_CORPORATE_PAY === 'on' && !!env.CORPORATE_PRICE_RUPEES, config: { merchant: MERCHANT_NAME, unavailable: JOIN_MESSAGES.priceUnavailable, pending: JOIN_MESSAGES.pending } }),
+    html: pageHtml({ pricing, testMode: keys.testMode, corporateLink: env.OSF_CORPORATE_PAY === 'on' && !!parseCorporatePricing(result.body), config: { merchant: MERCHANT_NAME, unavailable: JOIN_MESSAGES.priceUnavailable, pending: JOIN_MESSAGES.pending } }),
   };
 }
 

@@ -1,9 +1,9 @@
 // POST /api/corporate-start: checks the corporate form and makes the Razorpay order on the server.
-// The amount never comes from the browser: the owner's price plus One's gateway percent.
+// The amount never comes from the browser: One's corporate price plus One's gateway percent.
 import { sendJson } from './_json.js';
-import { getFromOne, parsePricing } from './_join.js';
+import { getFromOne } from './_join.js';
 import { MERCHANT_NAME, razorpayKeys, toPaise } from './_renewal.js';
-import { CORPORATE_MESSAGES, corporateEnabled, corporatePrice, corporateQuote, createCorporateOrder, logCorporate, readCorporateForm } from './_corporate.js';
+import { CORPORATE_MESSAGES, corporateEnabled, corporateQuote, createCorporateOrder, logCorporate, parseCorporatePricing, readCorporateForm } from './_corporate.js';
 
 export async function corporateStart(req, { env = process.env, fetchImpl = fetch } = {}) {
   if (!corporateEnabled(env)) return { status: 404, body: { error: 'Not found' } };
@@ -11,13 +11,12 @@ export async function corporateStart(req, { env = process.env, fetchImpl = fetch
   const form = readCorporateForm(req.body);
   if (!form.ok) return { status: 422, body: { field: form.field, error: form.error } };
 
-  const price = corporatePrice(env);
-  const result = price ? await getFromOne('/api/pricing', { env, headers: req.headers || {}, fetchImpl }) : { kind: 'error', reason: 'price not set' };
-  const pricing = result.kind === 'ok' ? parsePricing(result.body) : null;
+  const result = await getFromOne('/api/pricing', { env, headers: req.headers || {}, fetchImpl });
+  const pricing = result.kind === 'ok' ? parseCorporatePricing(result.body) : null;
   const keys = razorpayKeys(env);
-  if (!pricing || !keys) { logCorporate('price unavailable', !pricing ? result.reason || result.kind : 'razorpay keys missing or live'); return { status: 503, body: { error: CORPORATE_MESSAGES.priceUnavailable } }; }
+  if (!pricing || !keys) { logCorporate('price unavailable', !pricing ? result.reason || (result.kind === 'ok' ? 'no corporate price from One' : result.kind) : 'razorpay keys missing or live'); return { status: 503, body: { error: CORPORATE_MESSAGES.priceUnavailable } }; }
 
-  const quote = corporateQuote(price, pricing);
+  const quote = corporateQuote(pricing);
   const amount = toPaise(quote.total);
   const order = await createCorporateOrder(form.value, quote, amount, { keys, env, fetchImpl });
   if (!order.ok || typeof order.body?.id !== 'string') { logCorporate('price unavailable', order.reason || 'no order id'); return { status: 503, body: { error: CORPORATE_MESSAGES.priceUnavailable } }; }

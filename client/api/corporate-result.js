@@ -1,10 +1,11 @@
 // POST /api/corporate-result: how Razorpay Checkout ended on the corporate page, and the "Check status" button.
-// A payment is confirmed with Razorpay first; then the payer gets the confirmation email (and the club a copy,
-// if CORPORATE_NOTIFY_EMAIL is set). Nothing is sent for a cancelled or failed payment, and nothing twice.
+// A payment is confirmed with Razorpay first; then OSF sends One the signed corporate report. One records the
+// payment and sends the confirmation emails (ONE_CENTRAL_EMAIL_BRIEF section 4). Nothing is reported for a
+// cancelled or failed payment; One treats a repeated paymentRef as already done.
 import { sendJson } from './_json.js';
-import { formatDay } from './_verify.js';
+import { indiaDate } from './_join.js';
 import { fetchOrder, fetchOrderPayments, razorpayKeys, validPaymentSignature } from './_renewal.js';
-import { confirmationEmail, CORPORATE_MESSAGES, corporateEnabled, indiaDate, logCorporate, markEmailed, notifyEmail, sendEmail } from './_corporate.js';
+import { CORPORATE_MESSAGES, corporateEnabled, logCorporate, reportCorporate } from './_corporate.js';
 
 export const maxDuration = 30;
 
@@ -12,8 +13,9 @@ const ORDER_ID = /^order_[A-Za-z0-9]{6,40}$/;
 const PAYMENT_ID = /^pay_[A-Za-z0-9]{6,40}$/;
 const reply = (result, { title, text }, paymentRef) => ({ status: 200, body: { result, title, message: text, ...(paymentRef ? { paymentRef } : {}) } });
 const pending = paymentRef => reply('PENDING', CORPORATE_MESSAGES.pending, paymentRef);
+const number = value => (value === '' || value == null ? NaN : Number(value));
 
-export async function corporateResult(req, { env = process.env, fetchImpl = fetch, now } = {}) {
+export async function corporateResult(req, { env = process.env, fetchImpl = fetch, delayMs, now } = {}) {
   if (!corporateEnabled(env)) return { status: 404, body: { error: 'Not found' } };
   if (req.method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } };
   const input = req.body && typeof req.body === 'object' ? req.body : {};
@@ -28,7 +30,10 @@ export async function corporateResult(req, { env = process.env, fetchImpl = fetc
   const order = await fetchOrder(orderId, ctx);
   if (!order.ok) { logCorporate('unconfirmed', order.reason); return pending(paymentId); }
   const notes = order.body?.notes || {};
-  if (notes.kind !== 'corporate' || typeof notes.email !== 'string' || typeof notes.company !== 'string' || !Number.isInteger(order.body.amount)) {
+  const price = number(notes.price);
+  const gatewayCharge = number(notes.gateway_charge);
+  if (notes.kind !== 'corporate' || typeof notes.email !== 'string' || typeof notes.company !== 'string' || !Number.isInteger(order.body.amount)
+    || !Number.isFinite(price) || !Number.isFinite(gatewayCharge)) {
     logCorporate('rejected', 'not a corporate order');
     return { status: 400, body: { error: 'Bad request' } };
   }
@@ -50,26 +55,15 @@ export async function corporateResult(req, { env = process.env, fetchImpl = fetc
   }
   if (!paymentRef) { logCorporate('unconfirmed', 'no payment id'); return pending(); }
 
-  let emailed = notes.emailed === 'yes';
-  if (!emailed) {
-    const facts = { notes, amountRupees: order.body.amount / 100, paymentRef, paidOn: formatDay(indiaDate(now)) };
-    const sent = await sendEmail({ to: notes.email, name: notes.contact, ...confirmationEmail(facts) }, { env, fetchImpl, testMode: keys.testMode });
-    if (env.CORPORATE_NOTIFY_EMAIL) {
-      const copy = await sendEmail({ to: env.CORPORATE_NOTIFY_EMAIL, ...notifyEmail(facts) }, { env, fetchImpl, testMode: keys.testMode });
-      if (!copy.ok) logCorporate('club copy not sent', `${copy.reason}; payment ${paymentRef}`);
-    }
-    if (sent.ok) {
-      emailed = true;
-      const marked = await markEmailed(orderId, notes, ctx);
-      logCorporate('paid, email sent', marked.ok ? '' : `order not marked: ${marked.reason}`);
-    } else {
-      // The payment is safe; the reference lets the club send the confirmation by hand. No personal data.
-      logCorporate('paid, email not sent', `${sent.reason}; payment ${paymentRef}`);
-    }
-  } else {
-    logCorporate('paid, already emailed');
-  }
-  return reply('PAID', emailed ? CORPORATE_MESSAGES.paid : CORPORATE_MESSAGES.paidNoEmail, paymentRef);
+  const report = await reportCorporate({
+    paymentRef, company: notes.company, contact: notes.contact, email: notes.email, mobile: notes.mobile,
+    ...(notes.gstin ? { gstin: notes.gstin } : {}),
+    price, gatewayCharge, amountRupees: order.body.amount / 100, paidOn: indiaDate(now),
+  }, { env, fetchImpl, delayMs });
+  if (report.ok) { logCorporate('reported'); return reply('PAID', CORPORATE_MESSAGES.paid, paymentRef); }
+  // The payment reference lets the club match the payment by hand. No personal data.
+  logCorporate('unconfirmed', `${report.reason}; payment ${paymentRef}`);
+  return pending(paymentRef);
 }
 
 export default async function handler(req, res) {
