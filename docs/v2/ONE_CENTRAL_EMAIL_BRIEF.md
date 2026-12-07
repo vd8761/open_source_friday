@@ -27,7 +27,7 @@ Joining and renewal emails are already One's. Nothing changes there.
 
 `POST https://one.descienceosclub.com/api/osf/email`
 
-- **Signed** like the joining report: header `x-osf-email-signature` = hex HMAC-SHA256 of the exact raw body, key `OSF_EMAIL_SECRET` (new; the owner sets it on One and on OSF's Render server). Server to server only, never from a browser.
+- **Signed** like the joining report: header `x-osf-email-signature` = hex HMAC-SHA256 of the exact raw body, key `JOINING_WEBHOOK_SECRET` (One reuses the joining secret; the owner sets the same value on OSF's Render server). Server to server only, never from a browser.
 - **Body:**
   ```json
   { "template": "osf_lounge_code", "to": "student@example.com", "toName": "Asha", "data": { "code": "482913", "episode": 42 }, "idempotencyKey": "lounge-<uuid>" }
@@ -58,7 +58,7 @@ Same pattern as joining. The OSF server sends One a signed report after Razorpay
 
 `POST https://one.descienceosclub.com/api/webhooks/corporate`
 
-- Header `x-corporate-signature` = hex HMAC-SHA256 of the raw body, key `CORPORATE_WEBHOOK_SECRET` (new, on One and on OSF's Vercel project).
+- Header `x-corporate-signature` = hex HMAC-SHA256 of the raw body, key `JOINING_WEBHOOK_SECRET` (One reuses the joining secret; already on OSF's Vercel project).
 - **Body:**
   ```json
   { "paymentRef": "pay_...", "company": "Acme Tech", "contact": "Ravi Kumar", "email": "hr@acme.com", "mobile": "9876543210",

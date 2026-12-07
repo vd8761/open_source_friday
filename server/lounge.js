@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { InputError } = require('./outreach-csv');
 const { studentActivities } = require('./student-activity');
 const { dryRun } = require('./runtime-flags');
+const { emailViaOne, emailKey, sendViaOne } = require('./one-email');
 
 // Attendee lounge for past episodes. Eligibility is checked first: only students marked present for that
 // episode are emailed a 6-digit code; everyone else is told why on the page and receives no email.
@@ -30,12 +31,19 @@ const httpsUrl = (v, label) => {
   return s;
 };
 
-// Single transactional email through Sender.net. Outside production only allowlisted addresses receive mail.
-function createCodeMailer({ env = process.env, flags, fetchImpl = fetch }) {
+// Single transactional email: through DOS Club One when OSF_EMAIL_VIA_ONE=on, else through Sender.net.
+// Outside production only allowlisted addresses receive mail.
+function createCodeMailer({ env = process.env, flags, fetchImpl = fetch, delayMs }) {
   const allow = String(env.TEST_EMAIL_ALLOWLIST || env.ZOOM_TEST_ALLOWLIST || '').split(',').map(normEmail).filter(Boolean);
   const enabled = env.ENABLE_EMAIL_CODES == null || env.ENABLE_EMAIL_CODES === '' ? flags.production : env.ENABLE_EMAIL_CODES === 'true';
   return async function sendCode(email, name, code, episode) {
     if (!enabled || (!flags.production && !allow.includes(normEmail(email)))) { dryRun('Lounge', 'unlock code email not sent'); return false; }
+    if (emailViaOne(env)) {
+      const r = await sendViaOne({ template: 'osf_lounge_code', to: email, toName: name, data: { code, episode, expiresInMinutes: CODE_MINUTES },
+        idempotencyKey: emailKey('lounge', normEmail(email), episode, code) }, { env, fetchImpl, ...(delayMs != null ? { delayMs } : {}) });
+      if (r.outcome !== 'sent') throw new Error(`One did not accept the code email (${r.outcome}).`);
+      return true;
+    }
     if (!env.SENDER_API_TOKEN) throw new Error('SENDER_API_TOKEN is not configured.');
     const res = await fetchImpl('https://api.sender.net/v2/message/send', {
       method: 'POST', signal: AbortSignal.timeout(15000),
