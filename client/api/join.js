@@ -2,7 +2,7 @@
 // Layout and wording follow the design boards 56 (Join form), 57 (Razorpay sheet) and 58 (after payment).
 // Prices from One (GET /api/pricing); the visitor's quote, order and report go through the OSF server only.
 import { escapeHtml, renderPage, send } from './_verify.js';
-import { getFromOne, JOIN_MESSAGES, joinEnabled, logJoin, parsePricing, rupee, STATUSES } from './_join.js';
+import { getFromOne, JOIN_MESSAGES, joinEnabled, logJoin, MEMBER_TYPES, parsePricing, rupee, STUDY_YEARS } from './_join.js';
 import { MERCHANT_NAME, razorpayKeys } from './_renewal.js';
 
 const INTRO = 'One payment gives you 52 weeks of Friday sessions, certificates, Skills DNA and hackathons. Your price depends on your study status.';
@@ -32,6 +32,7 @@ h1{margin:14px 0 0;font-size:44px;line-height:1.08;letter-spacing:-.03em;font-we
 .card.form{padding:28px}
 .label{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#5B6F7A}
 .price{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 0;border-bottom:1px solid #DCE5EA;font-size:14px}
+.price[hidden]{display:none}
 .price:last-child{border-bottom:0}
 .price b{font-weight:600}
 .price.on,.price.on b{color:#2F8A36;font-weight:600}
@@ -61,7 +62,7 @@ form{display:flex;flex-direction:column;gap:14px;margin-top:16px}
 .status{margin:0;font-size:14px;line-height:1.5}
 .status:empty{display:none}
 .status.bad{color:#C0392B}
-.result[hidden],.actions [hidden]{display:none}
+.result[hidden],.actions [hidden],.field[hidden]{display:none}
 .state{display:inline-block;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;letter-spacing:.03em;padding:4px 10px;border-radius:999px;margin-bottom:12px}
 .state.good{color:#2F8A36;background:#E6F3E7}.state.wait{color:#B7791F;background:#FBF1DD}.state.bad{color:#C0392B;background:#FBE7E4}
 .result .title{font-size:19px;font-weight:600;margin-bottom:6px}
@@ -87,7 +88,9 @@ function pageHtml({ pricing, testMode, config }) {
     ['UNDER_1Y', 'Passed out less than 1 year ago', pricing.passedUnderOne],
     ['OVER_1Y', 'Passed out more than 1 year ago', pricing.passedOverOne],
   ].map(([tier, label, value]) => `<div class="price" data-tier="${tier}"><span>${escapeHtml(label)}</span><b>${escapeHtml(rupee(value))}</b></div>`).join('');
-  const options = STATUSES.map(([code, label]) => `<option value="${code}">${escapeHtml(label)}</option>`).join('');
+  const option = ([code, label]) => `<option value="${code}">${escapeHtml(label)}</option>`;
+  const options = STUDY_YEARS.map(option).join('');
+  const types = MEMBER_TYPES.map(option).join('');
   return `<!doctype html>
 <html lang="en-IN">
 <head>
@@ -122,7 +125,8 @@ function pageHtml({ pricing, testMode, config }) {
       <form id="join" novalidate>
         <div class="field"><label for="j-name">Full name<span class="req"> *</span></label><input id="j-name" name="name" autocomplete="name" maxlength="100" required placeholder="As on your certificate"><div class="err" id="e-name"></div></div>
         <div class="field"><label for="j-email">Email<span class="req"> *</span></label><input id="j-email" name="email" type="email" autocomplete="email" maxlength="200" required placeholder="Where we send your personal invitation"><div class="hint">Use the Google, Microsoft or GitHub account you will sign in with.</div><div class="err" id="e-email"></div></div>
-        <div class="field"><label for="j-status">Year of study<span class="req"> *</span></label><select id="j-status" name="status" required><option value="">Choose</option>${options}</select><div class="err" id="e-status"></div></div>
+        <div class="field"><label for="j-type">I am a<span class="req"> *</span></label><select id="j-type" name="memberType" required><option value="">Choose</option>${types}</select><div class="err" id="e-memberType"></div></div>
+        <div class="field" id="f-status" hidden><label for="j-status">Year of study<span class="req"> *</span></label><select id="j-status" name="status" required><option value="">Choose</option>${options}</select><div class="err" id="e-status"></div></div>
         <div class="field"><label for="j-year"><span id="j-year-label">Year of passing</span><span class="req"> *</span></label><input id="j-year" name="passOutYear" inputmode="numeric" maxlength="4" required placeholder="2026, 2027, 2028 ..."><div class="hint">You cannot change this after you register. It decides your price.</div><div class="err" id="e-passOutYear"></div></div>
         <label class="tick"><input type="checkbox" name="adult"><span>I am 18 or older. <span class="req">*</span></span></label>
         <label class="tick"><input type="checkbox" name="noRefunds"><span>I understand there are no refunds. <span class="req">*</span></span></label>
@@ -152,7 +156,7 @@ function pageHtml({ pricing, testMode, config }) {
   function $(id){return document.getElementById(id);}
   function money(v,d){return '\\u20b9'+Number(v).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:2});}
   function err(field,text){var e=$('e-'+field);if(e)e.textContent=text||'';}
-  function clearErrs(){['name','email','status','passOutYear','consent'].forEach(function(k){err(k,'');});}
+  function clearErrs(){['name','email','memberType','status','passOutYear','consent'].forEach(function(k){err(k,'');});}
   function show(text,tone){out.textContent=text||'';out.className='status'+(tone?' '+tone:'');}
   function sync(){btn.disabled=busy||!quoteOk;}
   function mark(tier){document.querySelectorAll('#prices .price').forEach(function(el){el.classList.toggle('on',el.getAttribute('data-tier')===tier);});}
@@ -166,14 +170,26 @@ function pageHtml({ pricing, testMode, config }) {
     var y=$('j-year').value.trim();quoteOk=false;sheet.hidden=true;mark('');sync();err('passOutYear','');
     if(!/^\\d{4}$/.test(y))return;
     var my=++seq;
-    var st=$('j-status').value;
+    var st=statusNow();
     fetch('/api/join-quote?passOutYear='+encodeURIComponent(y)+(st?'&status='+encodeURIComponent(st):'')).then(function(r){return r.json().then(function(d){return {s:r.status,d:d};});})
       .then(function(x){if(my!==seq)return;if(x.s===200){quoteOk=true;showQuote(x.d);}else{err('passOutYear',x.d.error||c.unavailable);}sync();})
       .catch(function(){if(my===seq){err('passOutYear',c.unavailable);sync();}});
   }
   $('j-year').addEventListener('input',function(){clearTimeout(timer);timer=setTimeout(quote,350);});
   // The year label follows the study status (ONE_JOINING_PASSOUT_YEAR_ISSUE.md, proposal D).
-  $('j-status').addEventListener('change',function(){var v=this.value;$('j-year-label').textContent=v==='PASSED_OUT'?'Year you passed out':v?'Year you will pass out':'Year of passing';if(/^\\d{4}$/.test($('j-year').value.trim()))quote();});
+  // "I am a": a student gives a study year; a jobseeker or employee is Passed out. The rate card shows only their prices.
+  function typeNow(){return $('j-type').value;}
+  function statusNow(){var t=typeNow();return t==='STUDENT'?$('j-status').value:t?'PASSED_OUT':'';}
+  var ROWS={STUDENT:['STUDYING'],JOBSEEKER:['UNDER_1Y','OVER_1Y'],EMPLOYEE:['UNDER_1Y','OVER_1Y']};
+  function requote(){if(/^\\d{4}$/.test($('j-year').value.trim()))quote();}
+  $('j-type').addEventListener('change',function(){
+    var t=typeNow(),rows=ROWS[t];
+    $('f-status').hidden=t!=='STUDENT';err('memberType','');err('status','');
+    $('j-year-label').textContent=t==='STUDENT'?'Year you will pass out':t?'Year you passed out':'Year of passing';
+    document.querySelectorAll('#prices .price').forEach(function(el){el.hidden=!!rows&&rows.indexOf(el.getAttribute('data-tier'))<0;});
+    requote();
+  });
+  $('j-status').addEventListener('change',requote);
   var STATES={PAID:['Success','good',['r-signin']],ALREADY_MEMBER:['Already a member','wait',['r-signin']],PENDING:['Pending','wait',['r-check']],NOT_PAID:['Failed','bad',['r-again']]};
   function showResult(d){
     var s=STATES[d.result]||STATES.PENDING;
@@ -209,7 +225,7 @@ function pageHtml({ pricing, testMode, config }) {
     e.preventDefault();if(busy||!quoteOk)return;clearErrs();show('');
     if(typeof Razorpay!=='function'){show(c.unavailable,'bad');return;}
     busy=true;sync();
-    var data={name:f.name.value,email:f.email.value,status:f.status.value,passOutYear:f.passOutYear.value,
+    var data={name:f.name.value,email:f.email.value,memberType:typeNow(),status:statusNow(),passOutYear:f.passOutYear.value,
       adult:f.adult.checked,noRefunds:f.noRefunds.checked,terms:f.terms.checked};
     fetch('/api/join-start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
       .then(function(r){return r.json().then(function(d){return {s:r.status,d:d};});})

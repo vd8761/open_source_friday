@@ -14,6 +14,11 @@ export const STATUSES = [
   ['YEAR_1', '1st year'], ['YEAR_2', '2nd year'], ['YEAR_3', '3rd year'], ['YEAR_4', '4th year'], ['PASSED_OUT', 'Passed out'],
 ];
 const STATUS_CODES = new Set(STATUSES.map(([code]) => code));
+// "I am a" on the Join form (owner, 7 Dec 2026). A student picks a study year; a jobseeker (just passed out)
+// or an employee (already working) is sent to One as PASSED_OUT. The choice itself stays on the Razorpay order.
+export const MEMBER_TYPES = [['STUDENT', 'Student'], ['JOBSEEKER', 'Jobseeker'], ['EMPLOYEE', 'Employee']];
+const MEMBER_TYPE_CODES = new Set(MEMBER_TYPES.map(([code]) => code));
+export const STUDY_YEARS = STATUSES.filter(([code]) => code !== 'PASSED_OUT');
 
 // Page-level messages, and the after-payment states from board 58 ("19 OSF website: After payment").
 export const JOIN_MESSAGES = {
@@ -35,15 +40,18 @@ export function readJoinForm(input) {
   const body = input && typeof input === 'object' ? input : {};
   const name = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const status = typeof body.status === 'string' ? body.status : '';
+  const memberType = typeof body.memberType === 'string' ? body.memberType : '';
+  // Only a student's study year is taken from the browser; the other two are always PASSED_OUT.
+  const status = memberType === 'STUDENT' ? (typeof body.status === 'string' ? body.status : '') : 'PASSED_OUT';
   const passOutYear = typeof body.passOutYear === 'string' || typeof body.passOutYear === 'number' ? String(body.passOutYear).trim() : '';
   if (!name || name.length > 100) return { ok: false, field: 'name', error: 'Enter your full name.' };
   if (!EMAIL.test(email) || email.length > 200) return { ok: false, field: 'email', error: 'Enter a valid email address.' };
-  if (!STATUS_CODES.has(status)) return { ok: false, field: 'status', error: 'Choose your year of study.' };
+  if (!MEMBER_TYPE_CODES.has(memberType)) return { ok: false, field: 'memberType', error: 'Choose student, jobseeker or employee.' };
+  if (memberType === 'STUDENT' && !STUDY_YEARS.some(([code]) => code === status)) return { ok: false, field: 'status', error: 'Choose your year of study.' };
   if (!YEAR.test(passOutYear)) return { ok: false, field: 'passOutYear', error: 'Enter your year of passing, for example 2027.' };
   // The three required boxes on board 56.
   if (body.adult !== true || body.noRefunds !== true || body.terms !== true) return { ok: false, field: 'consent', error: 'Tick all three boxes to continue.' };
-  return { ok: true, value: { name, email, status, passOutYear } };
+  return { ok: true, value: { name, email, memberType, status, passOutYear } };
 }
 
 // Server-side GET to One with the OSF key and visitor IP. { kind: 'ok' | 'invalid' | 'rate_limited' | 'error', body }.
@@ -99,7 +107,7 @@ export const createJoinOrder = (form, quote, amountPaise, ctx) => razorpay('/v1/
   ...ctx, method: 'POST',
   body: {
     amount: amountPaise, currency: 'INR', receipt: `join-${Date.now().toString(36)}`,
-    notes: { kind: 'join', name: form.name, email: form.email, status: form.status, pass_out_year: form.passOutYear, tier: quote.tier },
+    notes: { kind: 'join', name: form.name, email: form.email, member_type: form.memberType, status: form.status, pass_out_year: form.passOutYear, tier: quote.tier },
   },
 });
 

@@ -25,7 +25,7 @@ function mock(routes) {
 }
 const pricing = { studying: 1000, passedUnderOne: 2500, passedOverOne: 5000, gatewayPercent: 3, gatewayEnabled: true };
 const quote = { tier: 'STUDYING', price: 1000, gatewayCharge: 30, total: 1030, gatewayPercent: 3 };
-const form = { name: '  Asha   Raman ', email: 'Asha@Example.test', status: 'YEAR_2', passOutYear: '2028', adult: true, noRefunds: true, terms: true };
+const form = { name: '  Asha   Raman ', email: 'Asha@Example.test', memberType: 'STUDENT', status: 'YEAR_2', passOutYear: '2028', adult: true, noRefunds: true, terms: true };
 
 test('page: off unless OSF_JOIN_PAY=on', async t => {
   quiet(t);
@@ -94,14 +94,14 @@ test('start: order amount is One total in paise, made on the server, with the fo
   assert.equal(r.body.key, 'rzp_test_abc123');
   const order = JSON.parse(m.calls[1].init.body);
   assert.equal(order.amount, 103000);
-  assert.deepEqual(order.notes, { kind: 'join', name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', pass_out_year: '2028', tier: 'STUDYING' });
+  assert.deepEqual(order.notes, { kind: 'join', name: 'Asha Raman', email: 'asha@example.test', member_type: 'STUDENT', status: 'YEAR_2', pass_out_year: '2028', tier: 'STUDYING' });
   assert.ok(!logs.join('\n').match(/Asha|asha@/i), 'no name or email in logs');
 });
 
 test('start: form errors, refused year, missing or live keys', async t => {
   quiet(t);
   const none = mock([]);
-  for (const [patch, field] of [[{ name: '' }, 'name'], [{ email: 'nope' }, 'email'], [{ status: 'YEAR_9' }, 'status'], [{ passOutYear: '28' }, 'passOutYear'],
+  for (const [patch, field] of [[{ name: '' }, 'name'], [{ email: 'nope' }, 'email'], [{ status: 'YEAR_9' }, 'status'], [{ status: 'PASSED_OUT' }, 'status'], [{ memberType: '' }, 'memberType'], [{ memberType: 'CORPORATE' }, 'memberType'], [{ passOutYear: '28' }, 'passOutYear'],
     [{ adult: false }, 'consent'], [{ noRefunds: undefined }, 'consent'], [{ terms: 'yes' }, 'consent']]) {
     const r = await joinStart({ method: 'POST', body: { ...form, ...patch }, headers: {} }, { env, fetchImpl: none.fetchImpl });
     assert.equal(r.status, 422);
@@ -220,8 +220,30 @@ test('result: older order without year or tier notes still reports, without thos
   assert.equal('passOutYear' in body || 'tier' in body, false);
 });
 
+test('form: jobseeker and employee are always Passed out; the choice goes on the order only', async t => {
+  quiet(t);
+  for (const memberType of ['JOBSEEKER', 'EMPLOYEE']) {
+    const v = readJoinForm({ ...form, memberType, status: 'YEAR_1' });
+    assert.equal(v.value.status, 'PASSED_OUT', 'browser status ignored');
+    const m = mock([['quote', json(200, { ...quote, tier: 'UNDER_1Y', price: 2500, gatewayCharge: 75, total: 2575 })], ['rzp.test/v1/orders', json(200, { id: 'order_Join12345' })]]);
+    const r = await joinStart({ method: 'POST', body: { ...form, memberType, passOutYear: '2025' }, headers: {} }, { env, fetchImpl: m.fetchImpl });
+    assert.equal(r.status, 200);
+    assert.ok(m.calls[0].url.endsWith('passOutYear=2025&status=PASSED_OUT'));
+    const notes = JSON.parse(m.calls[1].init.body).notes;
+    assert.equal(notes.member_type, memberType);
+    assert.equal(notes.status, 'PASSED_OUT');
+  }
+});
+
+test('page: I am a choice with student, jobseeker, employee; study years without Passed out', async t => {
+  quiet(t);
+  const r = await joinPage({ headers: {} }, { env, fetchImpl: mock([['one.test/api/pricing', json(200, pricing)]]).fetchImpl });
+  for (const text of ['I am a', '<option value="STUDENT">Student</option>', '<option value="JOBSEEKER">Jobseeker</option>', '<option value="EMPLOYEE">Employee</option>', 'id="f-status" hidden']) assert.ok(r.html.includes(text), text);
+  assert.doesNotMatch(r.html, /<option value="PASSED_OUT">/);
+});
+
 test('helpers: form clean-up and India date', () => {
-  assert.deepEqual(readJoinForm(form).value, { name: 'Asha Raman', email: 'asha@example.test', status: 'YEAR_2', passOutYear: '2028' });
+  assert.deepEqual(readJoinForm(form).value, { name: 'Asha Raman', email: 'asha@example.test', memberType: 'STUDENT', status: 'YEAR_2', passOutYear: '2028' });
   assert.equal(indiaDate(new Date('2026-12-06T18:29:00Z')), '2026-12-06');
   assert.equal(indiaDate(new Date('2026-12-06T18:31:00Z')), '2026-12-07');
 });
